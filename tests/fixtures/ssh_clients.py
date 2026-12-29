@@ -58,12 +58,17 @@ def _ssh_is_ready(host, port):
 def accept_ssh_host_key(address):
     """Populate known_hosts using the same endpoint as the worker connection."""
     host, port = address.rsplit(":", 1)
-    known_hosts_file = os.path.join(os.path.expanduser("~"), ".ssh", "known_hosts")
+    ssh_directory = os.path.join(os.path.expanduser("~"), ".ssh")
+    known_hosts_file = os.path.join(ssh_directory, "known_hosts")
     subprocess.run(
         [
             "ssh",
             "-p",
             port,
+            "-i",
+            os.path.join(ssh_directory, "id_rsa"),
+            "-o",
+            "IdentitiesOnly=yes",
             "-o",
             "BatchMode=yes",
             "-o",
@@ -77,19 +82,23 @@ def accept_ssh_host_key(address):
             "test",
         ],
         check=True,
-        capture_output=True,
     )
 
 
 def accept_sftp_host_key(address):
     """Populate known_hosts through the SFTP subsystem without a remote shell."""
     host, port = address.rsplit(":", 1)
-    known_hosts_file = os.path.join(os.path.expanduser("~"), ".ssh", "known_hosts")
+    ssh_directory = os.path.join(os.path.expanduser("~"), ".ssh")
+    known_hosts_file = os.path.join(ssh_directory, "known_hosts")
     subprocess.run(
         [
             "sftp",
             "-P",
             port,
+            "-i",
+            os.path.join(ssh_directory, "id_rsa"),
+            "-o",
+            "IdentitiesOnly=yes",
             "-o",
             "BatchMode=yes",
             "-o",
@@ -103,7 +112,6 @@ def accept_sftp_host_key(address):
         input="quit\n",
         text=True,
         check=True,
-        capture_output=True,
     )
 
 

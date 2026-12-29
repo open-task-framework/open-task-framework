@@ -11,7 +11,14 @@ from unittest.mock import Mock
 
 import pytest
 from lovely.pytest.docker.compose import DockerComposeExecutor, Services
-from paramiko import AutoAddPolicy, RSAKey, ServerInterface, SSHClient, Transport
+from paramiko import (
+    AutoAddPolicy,
+    RSAKey,
+    ServerInterface,
+    SFTPServer,
+    SSHClient,
+    Transport,
+)
 from paramiko.common import AUTH_FAILED, AUTH_SUCCESSFUL
 
 from tests.conftest import docker_ssh_preflight
@@ -153,6 +160,83 @@ def test_routing_establishes_a_real_ssh_connection(
             thread.join(timeout=6)
         assert not thread.is_alive()
         assert not errors
+
+
+@pytest.mark.parametrize(
+    "accept_host_key",
+    [ssh_clients.accept_ssh_host_key, ssh_clients.accept_sftp_host_key],
+)
+def test_host_key_acceptance_uses_isolated_home_identity(
+    monkeypatch, tmp_path, accept_host_key
+):
+    ssh_dir = tmp_path / ".ssh"
+    ssh_dir.mkdir(mode=0o700)
+    identity = RSAKey.generate(2048)
+    identity_file = ssh_dir / "id_rsa"
+    identity.write_private_key_file(str(identity_file))
+    identity_file.chmod(0o600)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    exec_requested = threading.Event()
+    finished = threading.Event()
+    errors = []
+    authenticated = []
+
+    class PublicKeyServer(ServerInterface):
+        def get_allowed_auths(self, _username):
+            return "publickey"
+
+        def check_auth_publickey(self, username, key):
+            if username == "application" and key == identity:
+                authenticated.append(username)
+                return AUTH_SUCCESSFUL
+            return AUTH_FAILED
+
+        def check_channel_request(self, kind, _chanid):
+            return 0 if kind == "session" else 1
+
+        def check_channel_exec_request(self, _channel, _command):
+            exec_requested.set()
+            return True
+
+    host_key = RSAKey.generate(2048)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+
+        def serve():
+            try:
+                connection, _ = listener.accept()
+                with Transport(connection) as transport:
+                    transport.add_server_key(host_key)
+                    transport.set_subsystem_handler("sftp", SFTPServer)
+                    transport.start_server(server=PublicKeyServer())
+                    channel = transport.accept(timeout=5)
+                    if channel is not None:
+                        if accept_host_key is ssh_clients.accept_ssh_host_key:
+                            if exec_requested.wait(5):
+                                channel.send(b"test\n")
+                                channel.send_exit_status(0)
+                                channel.close()
+                        finished.wait(5)
+            except Exception as error:
+                errors.append(error)
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        try:
+            accept_host_key(f"127.0.0.1:{port}")
+        finally:
+            finished.set()
+            thread.join(timeout=6)
+        assert not thread.is_alive()
+        assert not errors
+        assert authenticated
+        with SSHClient() as client:
+            client.load_host_keys(str(ssh_dir / "known_hosts"))
+            assert client.get_host_keys()[f"[127.0.0.1]:{port}"]["ssh-rsa"] == host_key
 
 
 @pytest.mark.parametrize("published_reachable", [True, False])

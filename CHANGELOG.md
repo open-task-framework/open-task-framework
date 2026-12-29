@@ -5,6 +5,7 @@
 - BREAKING: Minimum Python version is now 3.14
 - Updated all linting to require Python 3.14
 - Updated test suite to allow local development as well as inside a dev container
+- Fix SSH and SFTP host-key validation tests to use the isolated test home's private key explicitly, and expose subprocess diagnostics on failure.
 - Fix a bug where, with multiple destinations, encryption requested by one destination carried over to later ones. Destinations without encryption received the encrypted files as well as the originals, and further encrypted destinations received double encrypted files.
 
 # v26.28.1
