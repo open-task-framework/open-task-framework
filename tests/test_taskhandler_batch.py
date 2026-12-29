@@ -14,7 +14,6 @@ from opentaskpy.config.loader import ConfigLoader
 # from opentaskpy.taskhandlers.batch import Batch
 from opentaskpy.taskhandlers import batch, execution, transfer
 from tests.file_helper import *  # noqa: F403
-from tests.fixtures.ssh_clients import *  # noqa: F403
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
@@ -187,14 +186,18 @@ dependent_batch_continue_on_fail_definition = {
     ],
 }
 
-touch_task_definition = {
-    "type": "execution",
-    "hosts": ["172.16.0.11", "172.16.0.12"],
-    "username": "application",
-    "directory": "/tmp",
-    "command": "touch /tmp/testFiles/dest/execution.txt",
-    "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-}
+
+@pytest.fixture
+def touch_task_definition(ssh_hosts):
+    return {
+        "type": "execution",
+        "hosts": [ssh_hosts["ssh_1"], ssh_hosts["ssh_2"]],
+        "username": "application",
+        "directory": "/tmp",
+        "command": "touch /tmp/testFiles/dest/execution.txt",
+        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+    }
+
 
 fail_batch_definition = {
     "type": "batch",

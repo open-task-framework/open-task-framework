@@ -1,6 +1,8 @@
 # pylint: skip-file
 # ruff: noqa
 
+import glob
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -198,3 +200,77 @@ def test_proxy_ssh_destinations_override_direct_capability_in_mixed_transfer(
     assert len(first_proxy_ssh_dest.push_files_from_worker_calls) == 1
     assert len(different_protocol_dest.push_files_from_worker_calls) == 1
     assert len(second_proxy_ssh_dest.push_files_from_worker_calls) == 1
+
+
+class StagingTransferHandler(RecordingTransferHandler):
+    # Behaves like the real handlers: pulls create files in staging, and pushes
+    # upload either the file_list or everything in the staging directory.
+    def pull_files_to_worker(self, files, local_staging_directory):
+        for file in files:
+            Path(local_staging_directory, Path(file).name).write_text("plain")
+        return 0
+
+    def push_files_from_worker(self, local_staging_directory, file_list=None):
+        files = file_list or glob.glob(f"{local_staging_directory}/*")
+        assert all(Path(file).is_file() for file in files)
+        self.push_files_from_worker_calls.append(sorted(Path(f).name for f in files))
+        return 0
+
+
+@pytest.mark.parametrize(
+    "encrypt_flags",
+    [
+        (True, False),
+        (False, True),
+        (True, False, False),
+        (True, True),
+        (True, False, True),
+    ],
+)
+def test_encryption_only_applies_to_the_destination_requesting_it(
+    tmp_path, encrypt_flags
+):
+    dest_handlers = [StagingTransferHandler() for _ in encrypt_flags]
+    dest_file_specs = [
+        (
+            {
+                "protocol": {"name": "sftp"},
+                "encryption": {"encrypt": True, "public_key": ""},
+            }
+            if encrypt
+            else {"protocol": {"name": "sftp"}}
+        )
+        for encrypt in encrypt_flags
+    ]
+    transfer_obj, _ = build_transfer_with_handlers(
+        tmp_path,
+        dest_handlers,
+        source_protocol_name="s3",
+        dest_file_specs=dest_file_specs,
+    )
+    source_handler = StagingTransferHandler(
+        files={"prefix/example.txt": {}}, supports_direct=False
+    )
+    source_handler.handle_post_copy_action = MagicMock(return_value=0)
+    transfer_obj.source_remote_handler = source_handler
+    transfer_obj.source_file_spec["postCopyAction"] = {"action": "delete"}
+    staging_dir = tmp_path / "staging"
+    transfer_obj.local_staging_dir = str(staging_dir)
+
+    def fake_encrypt(files, public_key, private_key=None, extension="gpg"):
+        for file in files:
+            assert Path(file).is_file()
+            Path(f"{file}.{extension}").write_text("encrypted")
+        return {f"{file}.{extension}": value for file, value in files.items()}
+
+    transfer_obj.encrypt_files = fake_encrypt
+
+    assert transfer_obj.run()
+
+    for encrypt, handler in zip(encrypt_flags, dest_handlers):
+        expected = "example.txt.gpg" if encrypt else "example.txt"
+        assert handler.push_files_from_worker_calls == [[expected]]
+    source_handler.handle_post_copy_action.assert_called_once_with(
+        {"prefix/example.txt": {}}
+    )
+    assert not staging_dir.exists()

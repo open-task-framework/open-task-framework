@@ -3,6 +3,7 @@
 import hashlib
 import os
 import random
+import tempfile
 from copy import deepcopy
 
 import gnupg
@@ -12,13 +13,19 @@ from pytest_shell import fs
 from opentaskpy import exceptions
 from opentaskpy.taskhandlers import transfer
 from tests.fixtures.pgp import *  # noqa: F403, F401
-from tests.fixtures.ssh_clients import *  # noqa: F403, F401
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
 
 
 local_test_dir = "/tmp/local_tests"
+
+
+@pytest.fixture
+def short_gpg_home():
+    with tempfile.TemporaryDirectory(prefix="otf-gpg-") as gpg_home:
+        yield gpg_home
+
 
 # Create a task definition
 local_task_definition = {
@@ -233,30 +240,37 @@ fail_invalid_protocol_task_definition = {
     },
 }
 
-local_multi_protocol_task_definition = {
-    "type": "transfer",
-    "source": {
-        "directory": f"{local_test_dir}/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "local"},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
-            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        },
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-        {
-            "directory": f"{local_test_dir}/dest",
+
+@pytest.fixture
+def local_multi_protocol_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "directory": f"{local_test_dir}/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {"name": "local"},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+            {
+                "directory": f"{local_test_dir}/dest",
+                "protocol": {"name": "local"},
+            },
+        ],
+    }
+
 
 # Count conditional tests
 local_task_with_counts = {
@@ -602,7 +616,11 @@ def test_pca_rename_many(setup_local_test_dir):
 
 
 def test_local_multi_protocol(
-    root_dir, setup_local_test_dir, setup_ssh_keys, setup_sftp_keys
+    root_dir,
+    setup_local_test_dir,
+    setup_ssh_keys,
+    setup_sftp_keys,
+    local_multi_protocol_task_definition,
 ):
     # Create a test file
     fs.create_files(
@@ -691,7 +709,7 @@ def test_local_decrypt_incoming_file(
 
 
 def test_local_decrypt_incoming_file_custom_extensions(
-    tmpdir, root_dir, setup_local_test_dir, private_key, public_key
+    tmpdir, short_gpg_home, root_dir, setup_local_test_dir, private_key, public_key
 ):
 
     # Create a test file
@@ -704,7 +722,7 @@ def test_local_decrypt_incoming_file_custom_extensions(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(public_key)
@@ -774,7 +792,7 @@ def test_local_decrypt_incoming_file_custom_extensions(
 
 
 def test_local_encrypt_outgoing_file(
-    tmpdir, root_dir, setup_local_test_dir, private_key, public_key
+    tmpdir, root_dir, short_gpg_home, setup_local_test_dir, private_key, public_key
 ):
 
     # Create a test file
@@ -787,7 +805,7 @@ def test_local_encrypt_outgoing_file(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(private_key)
@@ -837,7 +855,7 @@ def test_local_encrypt_outgoing_file(
 
 
 def test_local_encrypt_outgoing_file_custom_extension(
-    tmpdir, root_dir, setup_local_test_dir, private_key, public_key
+    tmpdir, root_dir, short_gpg_home, setup_local_test_dir, private_key, public_key
 ):
 
     # Create a test file
@@ -850,7 +868,7 @@ def test_local_encrypt_outgoing_file_custom_extension(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(private_key)
@@ -903,7 +921,7 @@ def test_local_encrypt_outgoing_file_custom_extension(
 
 
 def test_local_encrypt_with_signing_outgoing_file(
-    tmpdir, root_dir, setup_local_test_dir, private_key, public_key
+    tmpdir, root_dir, short_gpg_home, setup_local_test_dir, private_key, public_key
 ):
 
     # Create a test file
@@ -916,7 +934,7 @@ def test_local_encrypt_with_signing_outgoing_file(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the private key
     import_result = gpg.import_keys(private_key)
@@ -978,6 +996,7 @@ def test_local_encrypt_with_signing_outgoing_file(
 def test_local_encrypt_with_signing_missing_key_outgoing_file(
     tmpdir,
     root_dir,
+    short_gpg_home,
     setup_local_test_dir,
     private_key,
     public_key_2,
@@ -995,7 +1014,7 @@ def test_local_encrypt_with_signing_missing_key_outgoing_file(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the second private key
     import_result = gpg.import_keys(private_key_2)

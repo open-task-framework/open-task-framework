@@ -1,30 +1,30 @@
 """Default filters provided by opentaskpy."""
 
 import base64
-import datetime
+import datetime as dt
 
 
-def now_localtime() -> datetime.datetime:
+def now_localtime() -> dt.datetime:
     """Alias of now."""
     return now()
 
 
-def now() -> datetime.datetime:
+def now() -> dt.datetime:
     """Return the current time in the local timezone."""
-    return datetime.datetime.now().astimezone()
+    return dt.datetime.now().astimezone()
 
 
-def utc_now() -> datetime.datetime:
+def utc_now() -> dt.datetime:
     """Alias of now_utc."""
     return now_utc()
 
 
-def now_utc() -> datetime.datetime:
+def now_utc() -> dt.datetime:
     """Return the current time in UTC."""
-    return datetime.datetime.now(tz=datetime.UTC)
+    return dt.datetime.now(tz=dt.UTC)
 
 
-def delta_days(value: datetime.datetime, days: int) -> datetime.datetime:
+def delta_days(value: dt.datetime, days: int) -> dt.datetime:
     """Returns a new datetime object + or - the number of delta days.
 
     Args:
@@ -34,10 +34,10 @@ def delta_days(value: datetime.datetime, days: int) -> datetime.datetime:
     Returns:
         datetime.datetime: New datetime object with the delta applied
     """
-    return value + datetime.timedelta(days)
+    return value + dt.timedelta(days)
 
 
-def delta_hours(value: datetime.datetime, hours: int) -> datetime.datetime:
+def delta_hours(value: dt.datetime, hours: int) -> dt.datetime:
     """Returns a new datetime object + or - the number of delta hours.
 
     Args:
@@ -47,7 +47,7 @@ def delta_hours(value: datetime.datetime, hours: int) -> datetime.datetime:
     Returns:
         datetime.datetime: New datetime object with the delta applied
     """
-    return value + datetime.timedelta(hours=hours)
+    return value + dt.timedelta(hours=hours)
 
 
 def base64_encode(value: str) -> str:

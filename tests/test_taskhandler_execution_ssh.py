@@ -8,46 +8,58 @@ from pytest_shell import fs
 
 from opentaskpy import exceptions
 from opentaskpy.taskhandlers import execution
-from tests.fixtures.ssh_clients import *  # noqa: F403
+from tests.fixtures.ssh_clients import accept_ssh_host_key
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
 
+
 # Create a task definition
-touch_task_definition = {
-    "type": "execution",
-    "hosts": ["172.16.0.11", "172.16.0.12"],
-    "directory": "/tmp",
-    "command": "touch /tmp/testFiles/dest/execution.txt",
-    "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-}
-
-fail_task_definition = {
-    "type": "execution",
-    "hosts": ["172.16.0.11", "172.16.0.12"],
-    "directory": "/tmp",
-    "command": "test -e /tmp/testFiles/src/execution.test.fail.txt",
-    "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-}
-
-fail_host_task_definition = {
-    "type": "execution",
-    "hosts": ["172.16.0.11", "172.16.255.12"],
-    "directory": "/tmp",
-    "command": "touch /tmp/testFiles/dest/execution.invalidhost.txt",
-    "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-}
-
-fail_invalid_protocol_task_definition = {
-    "type": "execution",
-    "hosts": ["172.16.0.11", "172.16.255.12"],
-    "directory": "/tmp",
-    "command": "touch /tmp/testFiles/dest/execution.invalidhost.txt",
-    "protocol": {"name": "rubbish"},
-}
+@pytest.fixture
+def touch_task_definition(ssh_hosts):
+    return {
+        "type": "execution",
+        "hosts": [ssh_hosts["ssh_1"], ssh_hosts["ssh_2"]],
+        "directory": "/tmp",
+        "command": "touch /tmp/testFiles/dest/execution.txt",
+        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+    }
 
 
-def test_invalid_protocol():
+@pytest.fixture
+def fail_task_definition(ssh_hosts):
+    return {
+        "type": "execution",
+        "hosts": [ssh_hosts["ssh_1"], ssh_hosts["ssh_2"]],
+        "directory": "/tmp",
+        "command": "test -e /tmp/testFiles/src/execution.test.fail.txt",
+        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+    }
+
+
+@pytest.fixture
+def fail_host_task_definition(ssh_hosts):
+    return {
+        "type": "execution",
+        "hosts": [ssh_hosts["ssh_1"], "172.16.255.12"],
+        "directory": "/tmp",
+        "command": "touch /tmp/testFiles/dest/execution.invalidhost.txt",
+        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+    }
+
+
+@pytest.fixture
+def fail_invalid_protocol_task_definition(ssh_hosts):
+    return {
+        "type": "execution",
+        "hosts": [ssh_hosts["ssh_1"], "172.16.255.12"],
+        "directory": "/tmp",
+        "command": "touch /tmp/testFiles/dest/execution.invalidhost.txt",
+        "protocol": {"name": "rubbish"},
+    }
+
+
+def test_invalid_protocol(fail_invalid_protocol_task_definition):
     execution_obj = execution.Execution(
         None, "invalid-protocol", fail_invalid_protocol_task_definition
     )
@@ -56,7 +68,7 @@ def test_invalid_protocol():
         execution_obj._set_remote_handlers()
 
 
-def test_basic_execution(setup_ssh_keys, root_dir):
+def test_basic_execution(setup_ssh_keys, root_dir, touch_task_definition):
     execution_obj = execution.Execution(None, "df-basic", touch_task_definition)
     execution_obj._set_remote_handlers()
 
@@ -80,7 +92,9 @@ def test_basic_execution(setup_ssh_keys, root_dir):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/execution.txt")
 
 
-def test_basic_execution_host_key_validation(setup_ssh_keys, root_dir):
+def test_basic_execution_host_key_validation(
+    setup_ssh_keys, root_dir, touch_task_definition, ssh_1, ssh_2
+):
     # Run the above test again, but this time with host key validation
     ssh_validation_task_definition = deepcopy(touch_task_definition)
     ssh_validation_task_definition["protocol"]["hostKeyValidation"] = True
@@ -103,9 +117,8 @@ def test_basic_execution_host_key_validation(setup_ssh_keys, root_dir):
         execution_obj.logger.info("")
 
     # SSH onto the host manually and accept the host key so it's saved to the system known hosts
-    cmd = "ssh -o StrictHostKeyChecking=no application@172.16.0.11 echo 'test' && ssh -o StrictHostKeyChecking=no application@172.16.0.12 echo 'test' "
-    result = subprocess.run(cmd, shell=True, capture_output=True)
-    assert result.returncode == 0
+    for address in (ssh_1, ssh_2):
+        accept_ssh_host_key(address)
 
     # Now rerun the execution, but this time it should work
     assert execution_obj.run()
@@ -125,7 +138,7 @@ def test_basic_execution_host_key_validation(setup_ssh_keys, root_dir):
     assert execution_obj.run()
 
 
-def test_basic_execution_cmd_failure(setup_ssh_keys, root_dir):
+def test_basic_execution_cmd_failure(setup_ssh_keys, root_dir, fail_task_definition):
     # Write a test file to the source directory
     fs.create_files(
         [
@@ -150,7 +163,9 @@ def test_basic_execution_cmd_failure(setup_ssh_keys, root_dir):
     assert not execution_obj.run()
 
 
-def test_basic_execution_invalid_host(setup_ssh_keys, root_dir):
+def test_basic_execution_invalid_host(
+    setup_ssh_keys, root_dir, fail_host_task_definition
+):
     execution_obj = execution.Execution(None, "task-fail", fail_host_task_definition)
     execution_obj._set_remote_handlers()
     # Remove test files if they exist

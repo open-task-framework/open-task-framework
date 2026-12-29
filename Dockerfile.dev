@@ -1,4 +1,4 @@
-FROM python:3.13-alpine AS builder
+FROM python:3.14-alpine AS builder
 WORKDIR /app
 
 COPY . /app/src
@@ -8,7 +8,7 @@ RUN cd /app/src && pip install --no-cache-dir --root /app/packages . && \
     # Remove all __pycache__ directories from /usr/local/lib
     find /usr/local/lib -name __pycache__ -exec rm -rf {} +
 
-FROM python:3.13-alpine
+FROM python:3.14-alpine
 
 # Define build arguments
 ARG EXTRA_PACKAGES=""
