@@ -1,6 +1,6 @@
 # Changelog
 
-# v26.53.0
+# v26.52.0
 
 - BREAKING: Minimum Python version is now 3.14
 - Updated all linting to require Python 3.14
