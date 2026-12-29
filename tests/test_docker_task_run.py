@@ -9,8 +9,6 @@ import subprocess
 import pytest
 from pytest_shell import fs
 
-from tests.fixtures.ssh_clients import *  # noqa: F403
-
 IMAGE_PREFIX = "opentaskpy_unittest"
 MOVED_FILES_DIR = "archive"
 DELIMITER = ","

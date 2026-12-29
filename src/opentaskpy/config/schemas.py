@@ -6,7 +6,7 @@ import json
 import sys
 from importlib.resources import files
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from jsonschema import Draft202012Validator, validate, validators
 from jsonschema.exceptions import ValidationError
@@ -14,7 +14,7 @@ from referencing import Registry, Resource
 
 import opentaskpy.otflogging
 
-TRANSFER_SCHEMA = {
+TRANSFER_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {

@@ -6,7 +6,10 @@ import json
 import logging
 import os
 import random
+import shutil
+import socket
 import subprocess
+import sys
 import threading
 import time
 
@@ -14,7 +17,7 @@ import pytest
 from pytest_shell import fs
 
 from opentaskpy import taskrun
-from tests.fixtures.ssh_clients import *  # noqa: F403
+from opentaskpy.taskhandlers import transfer
 
 # Create a variable with a random number
 RANDOM = random.randint(10000, 99999)
@@ -313,62 +316,71 @@ class thread_with_exception(threading.Thread):
             print("Exception raise failure")
 
 
-def test_binary_sftp_timeout(env_vars, setup_ssh_keys, root_dir):
+def test_binary_sftp_timeout(env_vars, tmpdir):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    listener.settimeout(0.1)
+    port = listener.getsockname()[1]
+    stop_server = threading.Event()
+    accepted_connection = threading.Event()
 
-    # Add an iptables rule to drop packets on port 1234
-    drop_command = [
-        "iptables",
-        "-A",
-        "INPUT",
-        "-p",
-        "tcp",
-        "--dport",
-        "1234",
-        "-j",
-        "DROP",
-    ]
-    rule_add = subprocess.run(
-        drop_command,
-        capture_output=True,
-        preexec_fn=os.setsid,
+    def accept_without_ssh_banner():
+        while not stop_server.is_set():
+            try:
+                connection, _ = listener.accept()
+            except socket.timeout:
+                continue
+
+            with connection:
+                accepted_connection.set()
+                stop_server.wait()
+            return
+
+    server_thread = threading.Thread(target=accept_without_ssh_banner)
+    server_thread.start()
+
+    config_dir = f"{tmpdir}/config"
+    task_definition = {
+        "type": "transfer",
+        "source": {
+            "hostname": "127.0.0.1",
+            "directory": "/tmp",
+            "fileRegex": ".*\\.txt",
+            "protocol": {
+                "name": "sftp",
+                "port": port,
+                "timeout": 1,
+                "retry": False,
+                "credentials": {"username": "application"},
+            },
+        },
+        "destination": [
+            {
+                "directory": f"{tmpdir}/dest",
+                "protocol": {"name": "local"},
+            }
+        ],
+    }
+    fs.create_files(
+        [
+            {
+                f"{config_dir}/transfers/sftp-timeout.json": {
+                    "content": json.dumps(task_definition)
+                }
+            },
+            {f"{config_dir}/variables.json": {"content": "{}"}},
+        ]
     )
 
-    if rule_add.returncode != 0:
-        # Try with sudo if direct command failed
-        rule_add = subprocess.run(
-            ["sudo"] + drop_command,
-            capture_output=True,
-            preexec_fn=os.setsid,
-        )
-
     try:
-        # Use the "binary" to trigger the job with command line arguments
-        assert run_task_run("sftp-timeout")["returncode"] == 1
+        result = run_task_run("sftp-timeout", config=config_dir)
+        assert result["returncode"] == 1
+        assert accepted_connection.is_set()
     finally:
-        remove_rule_command = [
-            "iptables",
-            "-D",
-            "INPUT",
-            "-p",
-            "tcp",
-            "--dport",
-            "1234",
-            "-j",
-            "DROP",
-        ]
-        # Remove the iptables rule
-        rule_delete_returncode = subprocess.run(
-            remove_rule_command,
-            capture_output=True,
-            preexec_fn=os.setsid,
-        )
-        if rule_delete_returncode.returncode != 0:
-            # Try with sudo if direct command failed
-            rule_delete_returncode = subprocess.run(
-                ["sudo"] + remove_rule_command,
-                capture_output=True,
-                preexec_fn=os.setsid,
-            )
+        stop_server.set()
+        server_thread.join(timeout=2)
+        listener.close()
 
     # Check the logs directory for the most recent log files in the sftp-timeout sub
     # directory, there should be 2, both with _failed.log at the end of the filename
@@ -589,7 +601,32 @@ def test_scp_source_file_conditions(env_vars, setup_ssh_keys, root_dir):
     assert not task_runner.run()
 
 
-def test_scp_file_watch(env_vars, setup_ssh_keys, root_dir):
+@pytest.fixture
+def watch_clock(monkeypatch):
+    class WatchClock:
+        def __init__(self):
+            self.now = time.time()
+            self.sleeps = []
+            self.on_sleep = None
+
+        def time(self):
+            return self.now
+
+        def sleep(self, seconds):
+            self.sleeps.append(seconds)
+            self.now += seconds
+            if self.on_sleep is not None:
+                callback, self.on_sleep = self.on_sleep, None
+                callback()
+
+    clock = WatchClock()
+    monkeypatch.setattr(transfer, "time", clock)
+    return clock
+
+
+def test_scp_file_watch(
+    env_vars, setup_ssh_keys, root_dir, watch_clock, docker_services
+):
     # Required files for this test:
     # ssh_1 : test/testFiles/ssh_1/src/.*\.log
     # File should not exist to start with
@@ -606,27 +643,26 @@ def test_scp_file_watch(env_vars, setup_ssh_keys, root_dir):
     # Filewatch configured to wait 15 seconds before giving up. Expect it to fail
     task_runner = taskrun.TaskRun("scp-file-watch", "test/cfg")
     assert not task_runner.run()
+    assert watch_clock.sleeps == [10, 5]
 
-    # This time, we run it again, but after 5 seconds, create the file
-    # Create a thread that will run fs.create_fi:e{"s [{aft":r 5 second}}])
-    t = threading.Timer(
-        5,
-        write_test_file,
-        [f"{root_dir}/testFiles/ssh_1/src/fileWatch.txt"],
-        {"content": "01234567890"},
+    # Write inside the container so the next poll sees the change immediately.
+    watch_clock.on_sleep = lambda: docker_services.execute(
+        "ssh_1", "sh", "-c", "printf 01234567890 > /tmp/testFiles/src/fileWatch.txt"
     )
-    t.start()
-    logging.info("Started thread - Expect file in 5 seconds, starting task-run now...")
 
     task_runner = taskrun.TaskRun("scp-file-watch", "test/cfg")
     assert task_runner.run()
+    assert watch_clock.sleeps == [10, 5, 10]
+    assert watch_clock.on_sleep is None
 
     # Delete the fileWatch.txt and log file
     os.remove(f"{root_dir}/testFiles/ssh_1/src/fileWatch.txt")
     os.remove(f"{root_dir}/testFiles/ssh_1/src/fileWatch.log")
 
 
-def test_scp_log_watch(env_vars, setup_ssh_keys, root_dir):
+def test_scp_log_watch(
+    env_vars, setup_ssh_keys, root_dir, watch_clock, docker_services
+):
     # Required files for this test:
     # ssh_1 : test/testFiles/ssh_1/src/logYYYYWatch.log
     # File should not exist to start with
@@ -640,6 +676,7 @@ def test_scp_log_watch(env_vars, setup_ssh_keys, root_dir):
     # Logwatch will fail if the log file doesn't exist
     task_runner = taskrun.TaskRun("scp-log-watch", "test/cfg")
     assert not task_runner.run()
+    assert watch_clock.sleeps == []
 
     # This time, we run it again with the file created and populated. It should fail because the file doesn't contain the expected text
     # Write the file
@@ -647,21 +684,26 @@ def test_scp_log_watch(env_vars, setup_ssh_keys, root_dir):
 
     task_runner = taskrun.TaskRun("scp-log-watch", "test/cfg")
     assert not task_runner.run()
+    assert watch_clock.sleeps == [10, 5]
 
-    # This time we run again, but populate the file after 5 seconds
-    t = threading.Timer(
-        5,
-        write_test_file,
-        [log_file],
-        {"content": "someText\n"},
+    # Populate the file during the first polling interval.
+    watch_clock.on_sleep = lambda: docker_services.execute(
+        "ssh_1",
+        "sh",
+        "-c",
+        'printf "someText\\n" > "$1"',
+        "sh",
+        f"/tmp/testFiles/src/log{year}Watch.log",
     )
-    t.start()
-    logging.info("Started thread - Expect file in 5 seconds, starting task-run now...")
     task_runner = taskrun.TaskRun("scp-log-watch", "test/cfg")
     assert task_runner.run()
+    assert watch_clock.sleeps == [10, 5, 10]
+    assert watch_clock.on_sleep is None
 
 
-def test_scp_log_watch_tail(env_vars, setup_ssh_keys, root_dir):
+def test_scp_log_watch_tail(
+    env_vars, setup_ssh_keys, root_dir, watch_clock, docker_services
+):
     # Required files for this test:
     # ssh_1 : test/testFiles/ssh_1/src/logYYYYWatch.log
     # File should not exist to start with
@@ -685,24 +727,29 @@ def test_scp_log_watch_tail(env_vars, setup_ssh_keys, root_dir):
     )
     task_runner = taskrun.TaskRun("scp-log-watch-tail", "test/cfg")
     assert not task_runner.run()
+    assert watch_clock.sleeps == [10, 5]
 
-    # This time write the contents after 5 seconds
-    t = threading.Timer(
-        5,
-        write_test_file,
-        [f"{root_dir}/testFiles/ssh_1/src/log{year}Watch1.log"],
-        {"content": "someText\n", "mode": "a"},
+    # Append the matching content during the first polling interval.
+    watch_clock.on_sleep = lambda: docker_services.execute(
+        "ssh_1",
+        "sh",
+        "-c",
+        'printf "someText\\n" >> "$1"',
+        "sh",
+        f"/tmp/testFiles/src/log{year}Watch1.log",
     )
-    t.start()
-    logging.info("Started thread - Expect file in 5 seconds, starting task-run now...")
     task_runner = taskrun.TaskRun("scp-log-watch-tail", "test/cfg")
     assert task_runner.run()
+    assert watch_clock.sleeps == [10, 5, 10]
+    assert watch_clock.on_sleep is None
 
 
 def run_task_run(task, verbose="2", config="test/cfg", noop=False):
     # We need to run the bin/task-run script to test this
-    script = "python"
     args = [
+        sys.executable,
+        "-m",
+        "tests.fixtures.ssh_routing",
         "src/opentaskpy/cli/task_run.py",
         "-t",
         task,
@@ -716,7 +763,7 @@ def run_task_run(task, verbose="2", config="test/cfg", noop=False):
         args.append("--noop")
 
     # Run the script
-    result = subprocess.run([script] + args, capture_output=True)
+    result = subprocess.run(args, capture_output=True)
     # Write stdout and stderr to the console
     logging.info("\n########## STDOUT ##########")
     logging.info(result.stdout.decode("utf-8"))

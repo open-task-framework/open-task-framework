@@ -8,7 +8,6 @@ import time
 from datetime import datetime
 
 import opentaskpy.otflogging
-from tests.fixtures.ssh_clients import *  # noqa: F403, F401
 
 
 def test_log_redaction():

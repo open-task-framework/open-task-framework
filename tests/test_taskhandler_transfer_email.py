@@ -3,39 +3,43 @@
 import json
 import os
 
+import pytest
 from pytest_shell import fs
 
 from opentaskpy.config.loader import ConfigLoader
 from opentaskpy.taskhandlers import transfer
-from tests.fixtures.ssh_clients import *  # noqa: F403
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
 
+
 # Create a task definition
-email_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*emailhandler.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "recipients": ["test@example.com", "test1@example.com"],
-            "subject": "Test Email Subject",
-            "protocol": {
-                "name": "email",
-                "credentials": {
-                    "username": "{{ lookup('file', path='/tmp/smtp_username') }}",
-                    "password": "{{ lookup('file', path='/tmp/smtp_password') }}",
-                },
-                "sender": "Test Sender <test@example.com>",
-            },
+@pytest.fixture
+def email_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*emailhandler.*\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "recipients": ["test@example.com", "test1@example.com"],
+                "subject": "Test Email Subject",
+                "protocol": {
+                    "name": "email",
+                    "credentials": {
+                        "username": "{{ lookup('file', path='/tmp/smtp_username') }}",
+                        "password": "{{ lookup('file', path='/tmp/smtp_password') }}",
+                    },
+                    "sender": "Test Sender <test@example.com>",
+                },
+            },
+        ],
+    }
+
 
 email_dummy_source_task_definition = {
     "type": "transfer",
@@ -107,33 +111,36 @@ email_plain_dummy_source_task_definition = {
     ],
 }
 
-email_task_definition_message_content_filename = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*emailhandler.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "recipients": ["test@example.com"],
-            "subject": "Test Email Subject",
-            "protocol": {
-                "name": "email",
-                "credentials": {
-                    "username": "{{ lookup('file', path='/tmp/smtp_username') }}",
-                    "password": "{{ lookup('file', path='/tmp/smtp_password') }}",
-                },
-                "sender": "Test Sender <test@example.com>",
-            },
-            "messageContentFilename": "/tmp/email-message.txt",
+
+@pytest.fixture
+def email_task_definition_message_content_filename(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*emailhandler.*\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "recipients": ["test@example.com"],
+                "subject": "Test Email Subject",
+                "protocol": {
+                    "name": "email",
+                    "credentials": {
+                        "username": "{{ lookup('file', path='/tmp/smtp_username') }}",
+                        "password": "{{ lookup('file', path='/tmp/smtp_password') }}",
+                    },
+                    "sender": "Test Sender <test@example.com>",
+                },
+                "messageContentFilename": "/tmp/email-message.txt",
+            },
+        ],
+    }
 
 
-def test_remote_handler():
+def test_remote_handler(email_task_definition):
     # Validate that given a transfer with email protocol, that we get a remote handler of type EmailTransfer
 
     transfer_obj = transfer.Transfer(None, "email-basic", email_task_definition)
@@ -150,7 +157,7 @@ def test_remote_handler():
     assert transfer_obj.dest_remote_handlers[0].__class__.__name__ == "EmailTransfer"
 
 
-def test_remote_handler_vars(env_vars):
+def test_remote_handler_vars(env_vars, email_task_definition):
     # Load the global config
     config_loader = ConfigLoader("test/cfg")
     global_variables = config_loader.get_global_variables()
@@ -179,7 +186,7 @@ def test_remote_handler_vars(env_vars):
     )
 
 
-def test_email_transfer(env_vars, setup_ssh_keys, root_dir):
+def test_email_transfer(env_vars, setup_ssh_keys, root_dir, email_task_definition):
 
     import logging
 
@@ -278,7 +285,9 @@ def test_email_transfer(env_vars, setup_ssh_keys, root_dir):
     assert transfer_obj.run()
 
 
-def test_email_file_rename_transfer(env_vars, setup_ssh_keys, root_dir):
+def test_email_file_rename_transfer(
+    env_vars, setup_ssh_keys, root_dir, email_task_definition
+):
 
     import logging
 
@@ -359,7 +368,9 @@ def test_email_file_rename_transfer(env_vars, setup_ssh_keys, root_dir):
     assert transfer_obj.run()
 
 
-def test_email_transfer_message_content_filename(env_vars, setup_ssh_keys, root_dir):
+def test_email_transfer_message_content_filename(
+    env_vars, setup_ssh_keys, root_dir, email_task_definition_message_content_filename
+):
 
     import logging
 

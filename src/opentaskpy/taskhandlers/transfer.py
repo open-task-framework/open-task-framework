@@ -489,6 +489,9 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
 
             i = 0
             for dest_file_spec in self.dest_file_specs:
+                # Encryption is per destination, so must not alter remote_files
+                dest_files = remote_files
+
                 encryption_requested = (
                     "encryption" in dest_file_spec
                     and "encrypt" in dest_file_spec["encryption"]
@@ -530,13 +533,13 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
                         "output_extension", "gpg"
                     )
                     # Loop through each file and encrypt it using gnupg
-                    remote_files = self.encrypt_files(
+                    dest_files = self.encrypt_files(
                         local_files, public_key, private_key, extension
                     )
 
-                    encrypted_files = remote_files.copy()
+                    encrypted_files.update(dest_files)
 
-                    self.logger.info(f"Encrypted {len(remote_files)} files")
+                    self.logger.info(f"Encrypted {len(dest_files)} files")
 
                 # Handle the push transfers first
                 associated_dest_remote_handler = self.dest_remote_handlers[i]
@@ -551,7 +554,7 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
                     and source_supports_direct_transfer
                 ):
                     transfer_result = self.source_remote_handler.transfer_files(
-                        remote_files,
+                        dest_files,
                         dest_file_spec,
                         dest_remote_handler=associated_dest_remote_handler,
                     )
@@ -587,21 +590,26 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
                     # If there was decryption, then the files will be local regardless, so
                     # needs the list of files then too, so it doesn't upload the encrypted files
                     if (
-                        self.source_file_spec["protocol"]["name"] != "local"
-                        and not decryption_requested
-                        and not encryption_requested
+                        self.source_file_spec["protocol"]["name"] == "local"
+                        or decryption_requested
+                        or encryption_requested
                     ):
-                        transfer_result = (
-                            associated_dest_remote_handler.push_files_from_worker(
-                                self.local_staging_dir
-                            )
-                        )
+                        file_list = dest_files
+                    elif encrypted_files:
+                        # Staging also holds files encrypted for an earlier
+                        # destination, so list the plain ones explicitly
+                        file_list = {
+                            f"{self.local_staging_dir}/{path.basename(file)}": value
+                            for file, value in dest_files.items()
+                        }
                     else:
-                        transfer_result = (
-                            associated_dest_remote_handler.push_files_from_worker(
-                                self.local_staging_dir, file_list=remote_files
-                            )
+                        file_list = None
+
+                    transfer_result = (
+                        associated_dest_remote_handler.push_files_from_worker(
+                            self.local_staging_dir, file_list=file_list
                         )
+                    )
 
                     if transfer_result != 0:
                         return self.return_result(
@@ -615,7 +623,7 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
                     and dest_file_spec["transferType"] == "pull"
                 ):
                     transfer_result = associated_dest_remote_handler.pull_files(
-                        remote_files, self.source_file_spec
+                        dest_files, self.source_file_spec
                     )
                     if transfer_result != 0:
                         return self.return_result(
@@ -646,7 +654,7 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
                 if dest_file_spec["protocol"]["name"] == "ssh":
                     move_result = self.dest_remote_handlers[
                         i
-                    ].move_files_to_final_location(remote_files)
+                    ].move_files_to_final_location(dest_files)
                     if move_result != 0:
                         return self.return_result(
                             1,
@@ -666,7 +674,7 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
 
                 i += 1
 
-                self.logger.info(f"Transferred {len(remote_files)} files")
+                self.logger.info(f"Transferred {len(dest_files)} files")
 
             if (
                 requires_local_staging
@@ -679,16 +687,13 @@ class Transfer(TaskHandler):  # pylint: disable=too-many-instance-attributes
         else:
             self.logger.info("Performing filewatch only")
 
-        # If there was encryption done, we need to remove all the encrypted files regardless, and then
-        # restore the original remote_files dict
+        # If there was encryption done, we need to remove all the encrypted files regardless
         if encrypted_files.keys():
             for encrypted_file in encrypted_files:
                 # Check the file still exists before removing it
                 if path.exists(encrypted_file):
                     self.logger.info(f"Removing local encrypted file {encrypted_file}")
                     remove(encrypted_file)
-
-            remote_files = original_file_list
 
         # Do the same for the decrypted files
         if decrypted_files.keys():

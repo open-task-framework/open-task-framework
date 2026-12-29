@@ -3,6 +3,7 @@
 import hashlib
 import os
 import random
+import tempfile
 from copy import deepcopy
 
 import gnupg
@@ -13,361 +14,457 @@ from pytest_shell import fs
 from opentaskpy import exceptions
 from opentaskpy.taskhandlers import transfer
 from tests.fixtures.pgp import *  # noqa: F403, F401
-from tests.fixtures.ssh_clients import *  # noqa: F403, F401
+from tests.fixtures.ssh_clients import accept_sftp_host_key
 
 # os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
 
+
 # Create a task definition
-sftp_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {
-            "name": "sftp",
-            "credentials": {"username": "application"},
-            "timeout": 20,
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {
                 "name": "sftp",
                 "credentials": {"username": "application"},
                 "timeout": 20,
             },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                    "timeout": 20,
+                },
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def short_gpg_home():
+    with tempfile.TemporaryDirectory(prefix="otf-gpg-") as gpg_home:
+        yield gpg_home
+
 
 # Non existent source directory
-sftp_task_non_existent_source_dir_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src/nonexistentdir",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_task_non_existent_source_dir_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src/nonexistentdir",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-
-sftp_task_definition_no_permissions = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/etc",
-            "rename": {
-                "pattern": ".*taskhandler.*\\.txt",
-                "sub": "passwd",
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
             },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_task_definition_no_permissions(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-sftp_file_watch_task_no_error_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*nofileexists.*\\.txt",
-        "fileWatch": {"timeout": 1},
-        "error": False,
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-}
-
-sftp_with_fin_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*taskhandler.fin.*\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "flags": {
-                "fullPath": "/home/application/testFiles/dest/sftp_with_fin.fin",
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/etc",
+                "rename": {
+                    "pattern": ".*taskhandler.*\\.txt",
+                    "sub": "passwd",
+                },
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
             },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_file_watch_task_no_error_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*nofileexists.*\\.txt",
+            "fileWatch": {"timeout": 1},
+            "error": False,
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
+    }
+
+
+@pytest.fixture
+def sftp_with_fin_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*taskhandler.fin.*\\.txt",
+            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "flags": {
+                    "fullPath": "/home/application/testFiles/dest/sftp_with_fin.fin",
+                },
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
 
 # PCA move
-sftp_pca_move_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_move\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/home/application/testFiles/archive",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_pca_move_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_move\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/home/application/testFiles/archive",
+            },
         },
-    ],
-}
-
-sftp_pca_move_task_definition_2 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_move_2\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/home/application/testFiles/archive/",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-    ],
-}
-
-sftp_pca_move_task_definition_3 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_move_nested_3\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/home/application/testFiles/src/nested/",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-    ],
-}
-
-sftp_pca_delete_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_delete\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {"action": "delete"},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
 
 
-sftp_pca_invalid_move_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_move_3\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/home/application/testFiles/archive/pca_move_bad.txt",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_pca_move_task_definition_2(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_move_2\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/home/application/testFiles/archive/",
+            },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
 
-sftp_pca_rename_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_rename_1\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "rename",
-            "destination": "/home/application/testFiles/archive/",
-            "pattern": "rename",
-            "sub": "renamed",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-    ],
-}
 
-sftp_pca_rename_many_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "pca_rename_many.*\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "rename",
-            "destination": "/home/application/testFiles/archive/",
-            "pattern": "rename",
-            "sub": "renamed",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_pca_move_task_definition_3(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_move_nested_3\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/home/application/testFiles/src/nested/",
+            },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_pca_delete_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_delete\\.txt",
+            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {"action": "delete"},
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_pca_invalid_move_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_move_3\\.txt",
+            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/home/application/testFiles/archive/pca_move_bad.txt",
+            },
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_pca_rename_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_rename_1\\.txt",
+            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "rename",
+                "destination": "/home/application/testFiles/archive/",
+                "pattern": "rename",
+                "sub": "renamed",
+            },
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_pca_rename_many_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "pca_rename_many.*\\.txt",
+            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "rename",
+                "destination": "/home/application/testFiles/archive/",
+                "pattern": "rename",
+                "sub": "renamed",
+            },
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
+
 
 # Proxy task definition
-sftp_proxy_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*taskhandler.proxy\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "transferType": "proxy",
-            "directory": "/home/application/testFiles/dest",
+@pytest.fixture
+def sftp_proxy_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*taskhandler.proxy\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-
-sftp_destination_file_rename = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "dest_rename.*taskhandler.*\\.txt",
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "rename": {
-                "pattern": "t(askha)ndler",
-                "sub": "T\\1NDLER",
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "transferType": "proxy",
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
             },
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_destination_file_rename(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "dest_rename.*taskhandler.*\\.txt",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "rename": {
+                    "pattern": "t(askha)ndler",
+                    "sub": "T\\1NDLER",
+                },
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
 
-fail_invalid_protocol_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "nonexistent"},
-    },
-}
+
+@pytest.fixture
+def fail_invalid_protocol_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
+            "protocol": {"name": "nonexistent"},
+        },
+    }
+
 
 # Count conditional tests
-sftp_task_with_counts = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "counts[0-9]\\.txt",
-        "conditionals": {
-            "count": {
-                "minCount": 2,
-                "maxCount": 2,
+@pytest.fixture
+def sftp_task_with_counts(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "counts[0-9]\\.txt",
+            "conditionals": {
+                "count": {
+                    "minCount": 2,
+                    "maxCount": 2,
+                },
             },
-        },
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-sftp_file_watch_task_with_counts = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.21",
-        "directory": "/home/application/testFiles/src",
-        "fileRegex": "counts_watch[0-9]\\.txt",
-        "fileWatch": {"timeout": 5},
-        "conditionals": {
-            "count": {
-                "minCount": 2,
-                "maxCount": 2,
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
             },
-            "checkDuringFilewatch": True,
-        },
-        "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
+        ],
+    }
+
+
+@pytest.fixture
+def sftp_file_watch_task_with_counts(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["sftp_1"],
+            "directory": "/home/application/testFiles/src",
+            "fileRegex": "counts_watch[0-9]\\.txt",
+            "fileWatch": {"timeout": 5},
+            "conditionals": {
+                "count": {
+                    "minCount": 2,
+                    "maxCount": 2,
+                },
+                "checkDuringFilewatch": True,
+            },
             "protocol": {"name": "sftp", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+        ],
+    }
 
 
-def test_remote_handler(setup_sftp_keys):
+def test_remote_handler(setup_sftp_keys, sftp_task_definition):
     # Validate that given a transfer with sftp protocol, that we get a remote handler of type SFTP
 
     transfer_obj = transfer.Transfer(None, "sftp-basic", sftp_task_definition)
@@ -384,7 +481,7 @@ def test_remote_handler(setup_sftp_keys):
     assert transfer_obj.dest_remote_handlers[0].__class__.__name__ == "SFTPTransfer"
 
 
-def test_sftp_basic(root_dir, setup_sftp_keys):
+def test_sftp_basic(root_dir, setup_sftp_keys, sftp_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -501,7 +598,9 @@ def test_sftp_basic(root_dir, setup_sftp_keys):
         transfer_obj.run()
 
 
-def test_sftp_basic_host_key_validation(root_dir, setup_sftp_keys):
+def test_sftp_basic_host_key_validation(
+    root_dir, setup_sftp_keys, sftp_task_definition, sftp_1, sftp_2
+):
     # Run the above test again, but this time with host key validation
     sftp_validation_task_definition = deepcopy(sftp_task_definition)
     sftp_validation_task_definition["source"]["fileRegex"] = ".*hostValidation.*\\.txt"
@@ -541,8 +640,8 @@ def test_sftp_basic_host_key_validation(root_dir, setup_sftp_keys):
     print("Done first transfer")
 
     # SSH onto the host manually and accept the host key so it's saved to the system known hosts
-    cmd = "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=1 application@172.16.0.21 echo 'test'; ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=1 application@172.16.0.22 echo 'test' "
-    result = subprocess.run(cmd, shell=True, capture_output=True)
+    for address in (sftp_1, sftp_2):
+        accept_sftp_host_key(address)
 
     print("Done SSH")
 
@@ -571,7 +670,7 @@ def test_sftp_basic_host_key_validation(root_dir, setup_sftp_keys):
     assert transfer_obj.run()
 
 
-def test_sftp_basic_ultra_debug(root_dir, setup_sftp_keys):
+def test_sftp_basic_ultra_debug(root_dir, setup_sftp_keys, sftp_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -594,7 +693,9 @@ def test_sftp_basic_ultra_debug(root_dir, setup_sftp_keys):
     assert transfer_obj.run()
 
 
-def test_sftp_basic_key_from_protocol_definition(root_dir, sftp_key_file):
+def test_sftp_basic_key_from_protocol_definition(
+    root_dir, sftp_key_file, sftp_task_definition
+):
     # Create a test file
     fs.create_files(
         [
@@ -617,7 +718,9 @@ def test_sftp_basic_key_from_protocol_definition(root_dir, sftp_key_file):
     assert os.path.exists(f"{root_dir}/testFiles/sftp_2/dest/test.taskhandler.txt")
 
 
-def test_sftp_basic_non_existent_source_directory(root_dir, setup_sftp_keys):
+def test_sftp_basic_non_existent_source_directory(
+    root_dir, setup_sftp_keys, sftp_task_non_existent_source_dir_definition
+):
     # Create a transfer object
     transfer_obj = transfer.Transfer(
         None,
@@ -630,7 +733,9 @@ def test_sftp_basic_non_existent_source_directory(root_dir, setup_sftp_keys):
         transfer_obj.run()
 
 
-def test_sftp_basic_no_permissions(root_dir, setup_sftp_keys):
+def test_sftp_basic_no_permissions(
+    root_dir, setup_sftp_keys, sftp_task_definition_no_permissions
+):
     # Create a test file
     fs.create_files(
         [
@@ -652,7 +757,9 @@ def test_sftp_basic_no_permissions(root_dir, setup_sftp_keys):
         transfer_obj.run()
 
 
-def test_sftp_filewatch_no_error(setup_sftp_keys):
+def test_sftp_filewatch_no_error(
+    setup_sftp_keys, sftp_file_watch_task_no_error_definition
+):
     # Create a transfer object
     transfer_obj = transfer.Transfer(
         None, "scp-no-file-no-error", sftp_file_watch_task_no_error_definition
@@ -662,7 +769,7 @@ def test_sftp_filewatch_no_error(setup_sftp_keys):
     assert transfer_obj.run()
 
 
-def test_sftp_basic_write_fin(root_dir, setup_sftp_keys):
+def test_sftp_basic_write_fin(root_dir, setup_sftp_keys, sftp_with_fin_task_definition):
     # Delete any fin files that exist
     for file in os.listdir(f"{root_dir}/testFiles/sftp_2/dest"):
         if file.endswith(".fin"):
@@ -692,7 +799,7 @@ def test_sftp_basic_write_fin(root_dir, setup_sftp_keys):
 
 
 def test_sftp_decrypt_incoming_file(
-    tmpdir, root_dir, setup_sftp_keys, private_key, public_key
+    tmpdir, root_dir, setup_sftp_keys, private_key, public_key, sftp_task_definition
 ):
 
     # Create a test file
@@ -759,7 +866,14 @@ def test_sftp_decrypt_incoming_file(
 
 
 def test_sftp_encrypt_outgoing_file(
-    tmpdir, root_dir, setup_sftp_keys, private_key, public_key
+    tmpdir,
+    short_gpg_home,
+    root_dir,
+    setup_sftp_keys,
+    private_key,
+    public_key,
+    sftp_task_definition,
+    ssh_hosts,
 ):
 
     source_file = f"{root_dir}/testFiles/sftp_1/src/test.encryption.txt"
@@ -772,7 +886,7 @@ def test_sftp_encrypt_outgoing_file(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(private_key)
@@ -827,7 +941,7 @@ def test_sftp_encrypt_outgoing_file(
         "name": "sftp",
         "credentials": {"username": "application"},
     }
-    sftp_task_definition_copy["destination"][0]["hostname"] = "172.16.0.21"
+    sftp_task_definition_copy["destination"][0]["hostname"] = ssh_hosts["sftp_1"]
     sftp_task_definition_copy["destination"][0][
         "directory"
     ] = "/home/application/testFiles/dest"
@@ -871,7 +985,13 @@ def test_sftp_encrypt_outgoing_file(
 
 
 def test_sftp_encrypt_outgoing_file_from_local_source(
-    tmpdir, root_dir, setup_sftp_keys, private_key, public_key
+    tmpdir,
+    root_dir,
+    setup_sftp_keys,
+    private_key,
+    public_key,
+    sftp_task_definition,
+    ssh_hosts,
 ):
 
     source_file = f"{root_dir}/testFiles/sftp_1/src/test.encryption.txt"
@@ -908,7 +1028,7 @@ def test_sftp_encrypt_outgoing_file_from_local_source(
         "name": "sftp",
         "credentials": {"username": "application"},
     }
-    sftp_task_definition_copy["destination"][0]["hostname"] = "172.16.0.21"
+    sftp_task_definition_copy["destination"][0]["hostname"] = ssh_hosts["sftp_1"]
     sftp_task_definition_copy["destination"][0][
         "directory"
     ] = "/home/application/testFiles/dest"
@@ -953,7 +1073,13 @@ def test_sftp_encrypt_outgoing_file_from_local_source(
 
 
 def test_sftp_to_sftp_decrypt(
-    root_dir, setup_sftp_keys, tmpdir, private_key, public_key
+    root_dir,
+    setup_sftp_keys,
+    tmpdir,
+    short_gpg_home,
+    private_key,
+    public_key,
+    sftp_task_definition,
 ):
     # This is the same as the above test, but instead of the destination being local
     # we will transfer to sftp_2 instead
@@ -968,7 +1094,7 @@ def test_sftp_to_sftp_decrypt(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(public_key)
@@ -1011,7 +1137,13 @@ def test_sftp_to_sftp_decrypt(
 
 
 def test_sftp_to_sftp_encrypt_outgoing_file(
-    tmpdir, root_dir, setup_sftp_keys, private_key, public_key
+    tmpdir,
+    short_gpg_home,
+    root_dir,
+    setup_sftp_keys,
+    private_key,
+    public_key,
+    sftp_task_definition,
 ):
 
     source_file = f"{root_dir}/testFiles/sftp_1/src/test.encryption.e2e.txt"
@@ -1024,7 +1156,7 @@ def test_sftp_to_sftp_encrypt_outgoing_file(
         original_file_checksum = hashlib.md5(f.read()).hexdigest()
 
     # Create a gpg object
-    gpg = gnupg.GPG(gnupghome=f"{tmpdir}")
+    gpg = gnupg.GPG(gnupghome=short_gpg_home)
 
     # Import the public key
     gpg.import_keys(private_key)
@@ -1061,7 +1193,13 @@ def test_sftp_to_sftp_encrypt_outgoing_file(
     assert new_file_checksum == original_file_checksum
 
 
-def test_pca_move(root_dir, setup_sftp_keys):
+def test_pca_move(
+    root_dir,
+    setup_sftp_keys,
+    sftp_pca_invalid_move_task_definition,
+    sftp_pca_move_task_definition_1,
+    sftp_pca_move_task_definition_2,
+):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
         os.remove(f"{root_dir}/testFiles/sftp_1/archive/{file}")
@@ -1123,7 +1261,7 @@ def test_pca_move(root_dir, setup_sftp_keys):
     assert not os.path.exists(f"{root_dir}/testFiles/sftp_1/archive/pca_move_bad.txt")
 
 
-def test_pca_move_posix(root_dir, setup_sftp_keys):
+def test_pca_move_posix(root_dir, setup_sftp_keys, sftp_pca_move_task_definition_1):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
         os.remove(f"{root_dir}/testFiles/sftp_1/archive/{file}")
@@ -1151,7 +1289,7 @@ def test_pca_move_posix(root_dir, setup_sftp_keys):
     assert os.path.exists(f"{root_dir}/testFiles/sftp_1/archive/pca_move.txt")
 
 
-def test_pca_delete(root_dir, setup_sftp_keys):
+def test_pca_delete(root_dir, setup_sftp_keys, sftp_pca_delete_task_definition):
     # Create the next test file
     fs.create_files(
         [{f"{root_dir}/testFiles/sftp_1/src/pca_delete.txt": {"content": "test1234"}}]
@@ -1172,7 +1310,9 @@ def test_pca_delete(root_dir, setup_sftp_keys):
     assert not os.path.exists(f"{root_dir}/testFiles/sftp_1/pca_delete.txt")
 
 
-def test_destination_file_rename(root_dir, setup_sftp_keys):
+def test_destination_file_rename(
+    root_dir, setup_sftp_keys, sftp_destination_file_rename
+):
     # Random number
     import random
 
@@ -1201,7 +1341,7 @@ def test_destination_file_rename(root_dir, setup_sftp_keys):
     )
 
 
-def test_pca_rename(root_dir, setup_sftp_keys):
+def test_pca_rename(root_dir, setup_sftp_keys, sftp_pca_rename_task_definition_1):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
         os.remove(f"{root_dir}/testFiles/sftp_1/archive/{file}")
@@ -1226,7 +1366,7 @@ def test_pca_rename(root_dir, setup_sftp_keys):
     assert os.path.exists(f"{root_dir}/testFiles/sftp_1/archive/pca_renamed_1.txt")
 
 
-def test_pca_rename_posix(root_dir, setup_sftp_keys):
+def test_pca_rename_posix(root_dir, setup_sftp_keys, sftp_pca_rename_task_definition_1):
 
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
@@ -1257,7 +1397,9 @@ def test_pca_rename_posix(root_dir, setup_sftp_keys):
     assert os.path.exists(f"{root_dir}/testFiles/sftp_1/archive/pca_renamed_1.txt")
 
 
-def test_pca_rename_many(root_dir, setup_sftp_keys):
+def test_pca_rename_many(
+    root_dir, setup_sftp_keys, sftp_pca_rename_many_task_definition_1
+):
     # Create the test file
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
@@ -1297,7 +1439,7 @@ def test_pca_rename_many(root_dir, setup_sftp_keys):
         )
 
 
-def test_sftp_proxy(root_dir, setup_sftp_keys):
+def test_sftp_proxy(root_dir, setup_sftp_keys, sftp_proxy_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -1324,7 +1466,7 @@ def test_sftp_proxy(root_dir, setup_sftp_keys):
     assert not os.path.exists(local_staging_dir)
 
 
-def test_sftp_counts(root_dir, setup_sftp_keys):
+def test_sftp_counts(root_dir, setup_sftp_keys, sftp_task_with_counts):
     # Create a test file
     fs.create_files(
         [
@@ -1340,7 +1482,7 @@ def test_sftp_counts(root_dir, setup_sftp_keys):
     assert transfer_obj.run()
 
 
-def test_sftp_counts_error(root_dir, setup_sftp_keys):
+def test_sftp_counts_error(root_dir, setup_sftp_keys, sftp_task_with_counts):
     # Create a test file
     fs.create_files(
         [
@@ -1391,7 +1533,9 @@ def test_sftp_counts_error(root_dir, setup_sftp_keys):
         transfer_obj.run()
 
 
-def test_sftp_filewatch_counts(root_dir, setup_sftp_keys):
+def test_sftp_filewatch_counts(
+    root_dir, setup_sftp_keys, sftp_file_watch_task_with_counts
+):
     # Create a test file
     fs.create_files(
         [
@@ -1417,7 +1561,9 @@ def test_sftp_filewatch_counts(root_dir, setup_sftp_keys):
     assert transfer_obj.run()
 
 
-def test_sftp_filewatch_counts_error(root_dir, setup_sftp_keys):
+def test_sftp_filewatch_counts_error(
+    root_dir, setup_sftp_keys, sftp_file_watch_task_with_counts
+):
     # Create a test file
     fs.create_files(
         [
@@ -1470,7 +1616,7 @@ def test_sftp_filewatch_counts_error(root_dir, setup_sftp_keys):
         transfer_obj.run()
 
 
-def test_pca_move_nested(root_dir, setup_sftp_keys):
+def test_pca_move_nested(root_dir, setup_sftp_keys, sftp_pca_move_task_definition_3):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/sftp_1/archive"):
         os.remove(f"{root_dir}/testFiles/sftp_1/archive/{file}")

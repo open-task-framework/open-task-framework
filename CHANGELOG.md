@@ -1,5 +1,13 @@
 # Changelog
 
+# v26.52.0
+
+- BREAKING: Minimum Python version is now 3.14
+- Updated all linting to require Python 3.14
+- Updated test suite to allow local development as well as inside a dev container
+- Fix SSH and SFTP host-key validation tests to use the isolated test home's private key explicitly, and expose subprocess diagnostics on failure.
+- Fix a bug where, with multiple destinations, encryption requested by one destination carried over to later ones. Destinations without encryption received the encrypted files as well as the originals, and further encrypted destinations received double encrypted files.
+
 # v26.28.1
 
 - Fix batch timeout handling so tasks are not marked failed immediately when a timeout is reached, allowing tasks that continue running and complete successfully to be recorded as successful. This is significant for S3 transfers for example where the transfer cannot be killed, and may complete successfully if there is an in-flight transfer actively downloading/uploading. Closes [#162](https://github.com/open-task-framework/open-task-framework/issues/162)
@@ -162,7 +170,7 @@
 
 - Fix issue where different protocols where not being detected properly, and proxy had to be explicitly defined when it was unnecessary
 - When creating a destination directory with SFTP, it will now check whether lower level directories exist, and create them if not
-- Always check for a directory before trying to delete it and thowing an exception if it doesn't exist.
+- Always check for a directory before trying to delete it and throwing an exception if it doesn't exist.
 - Moved exception printing for transfers to earlier in th code to ensure log messages aren't confusing.
 - Add ability to check for SSH host key and validate it before proceeding with connection
 
@@ -190,7 +198,7 @@
 - Set `sftp_client` to `None` when closing the SFTP connection
 - Added `OTF_LAZY_LOAD_VARIABLES` environment variable to enable lazy loading of variables.
 - Updated `otflogging` to redact sensitive data from logs
-- Increate the number of retries for SSH and SFTP connections
+- Increase the number of retries for SSH and SFTP connections
 
 # v24.36.1
 

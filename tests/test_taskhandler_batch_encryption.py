@@ -9,7 +9,6 @@ from opentaskpy.config.loader import ConfigLoader
 from opentaskpy.taskhandlers import batch, execution, transfer
 from tests.file_helper import *  # noqa: F403
 from tests.fixtures.pgp import *  # noqa: F403, F401
-from tests.fixtures.ssh_clients import *  # noqa: F403
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"

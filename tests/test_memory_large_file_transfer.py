@@ -3,7 +3,7 @@
 """Memory utilization test for OTF batch SFTP transfers.
 
 Creates a batch of 10 sequential SFTP transfers, each moving a unique 1 MB file
-from sftp_1 (172.16.0.21) to sftp_2 (172.16.0.22). RSS memory is sampled every
+from sftp_1 to sftp_2 using shared reachable Docker endpoints. RSS memory is sampled every
 MEMORY_SAMPLE_INTERVAL seconds in a background thread and written to:
 
   * the console (printed via pytest -s)
@@ -32,7 +32,6 @@ import pytest
 
 from opentaskpy.config.loader import ConfigLoader
 from opentaskpy.taskhandlers import batch
-from tests.fixtures.ssh_clients import *  # noqa: F403
 
 os.environ["OTF_LOG_LEVEL"] = "INFO"
 os.environ["OTF_BATCH_POLL_INTERVAL"] = (
@@ -56,9 +55,6 @@ TRANSFER_TIMEOUT = 120  # seconds per task
 # ~24 MB/task leak caused by un-nulled task_handler references in batch.py.
 MAX_UNRECOVERABLE_GROWTH_PER_TASK_MB = 15
 
-# SFTP container IP addresses (match docker-compose network config)
-SFTP_1_HOST = "172.16.0.21"
-SFTP_2_HOST = "172.16.0.22"
 SFTP_SRC_DIR = "/home/application/testFiles/src"
 SFTP_DST_DIR = "/home/application/testFiles/dest"
 SFTP_USER = "application"
@@ -146,26 +142,32 @@ class MemoryMonitor:
 # ---------------------------------------------------------------------------
 
 
-def _transfer_task_definition(file_name: str) -> dict:
+def _transfer_task_definition(
+    file_name: str, source_address: str, destination_address: str
+) -> dict:
     """Return a validated-compatible SFTP transfer task definition dict."""
+    source_host, source_port = source_address.rsplit(":", 1)
+    destination_host, destination_port = destination_address.rsplit(":", 1)
     return {
         "type": "transfer",
         "source": {
-            "hostname": SFTP_1_HOST,
+            "hostname": source_host,
             "directory": SFTP_SRC_DIR,
             "fileRegex": re.escape(file_name),
             "protocol": {
                 "name": "sftp",
+                "port": int(source_port),
                 "credentials": {"username": SFTP_USER},
                 "timeout": TRANSFER_TIMEOUT,
             },
         },
         "destination": [
             {
-                "hostname": SFTP_2_HOST,
+                "hostname": destination_host,
                 "directory": SFTP_DST_DIR,
                 "protocol": {
                     "name": "sftp",
+                    "port": int(destination_port),
                     "credentials": {"username": SFTP_USER},
                     "timeout": TRANSFER_TIMEOUT,
                 },
@@ -195,8 +197,8 @@ def _batch_definition(task_ids: list) -> dict:
 
 
 @pytest.fixture(scope="function")
-def memory_test_config(tmp_path):
-    """Write unique task + batch JSON config files to a temporary directory.
+def memory_test_config(tmp_path, sftp_1, sftp_2):
+    """Write task + batch configs using the Docker fixtures' reachable endpoints.
 
     Returns a 4-tuple:
         (config_dir: str, batch_id: str, task_ids: list[str], file_names: list[str])
@@ -211,7 +213,7 @@ def memory_test_config(tmp_path):
 
     # Write one transfer JSON file per task
     for task_id, file_name in zip(task_ids, file_names):
-        task_def = _transfer_task_definition(file_name)
+        task_def = _transfer_task_definition(file_name, sftp_1, sftp_2)
         (tmp_path / f"{task_id}.json").write_text(
             json.dumps(task_def, indent=2), encoding="utf-8"
         )

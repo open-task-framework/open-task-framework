@@ -10,335 +10,382 @@ from pytest_shell import fs
 
 from opentaskpy import exceptions
 from opentaskpy.taskhandlers import transfer
-from tests.fixtures.ssh_clients import *  # noqa: F403, F401
+from tests.fixtures.ssh_clients import accept_ssh_host_key
 
 os.environ["OTF_NO_LOG"] = "1"
 os.environ["OTF_LOG_LEVEL"] = "DEBUG"
 
+
 # Create a task definition
-scp_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
+@pytest.fixture
+def scp_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-
-scp_task_definition_no_permissions = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/etc",
-            "rename": {
-                "pattern": ".*taskhandler.*\\.txt",
-                "sub": "passwd",
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
             },
+        ],
+    }
+
+
+@pytest.fixture
+def scp_task_definition_no_permissions(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-scp_file_watch_task_no_error_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*nofileexists.*\\.txt",
-        "fileWatch": {"timeout": 1},
-        "error": False,
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-}
-
-scp_with_fin_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.fin.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
-            "flags": {
-                "fullPath": "/tmp/testFiles/dest/scp_with_fin.fin",
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/etc",
+                "rename": {
+                    "pattern": ".*taskhandler.*\\.txt",
+                    "sub": "passwd",
+                },
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
             },
+        ],
+    }
+
+
+@pytest.fixture
+def scp_file_watch_task_no_error_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*nofileexists.*\\.txt",
+            "fileWatch": {"timeout": 1},
+            "error": False,
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+    }
+
+
+@pytest.fixture
+def scp_with_fin_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.fin.*\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "flags": {
+                    "fullPath": "/tmp/testFiles/dest/scp_with_fin.fin",
+                },
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
+
 
 # PCA move
-scp_pca_move_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "pca_move\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/tmp/testFiles/archive",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
+@pytest.fixture
+def scp_pca_move_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "pca_move\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/tmp/testFiles/archive",
+            },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
 
-scp_pca_move_task_definition_2 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "pca_move_2\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/tmp/testFiles/archive/",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
-            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        },
-    ],
-}
 
-scp_pca_invalid_move_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "pca_move_3\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "move",
-            "destination": "/tmp/testFiles/archive/pca_move_bad.txt",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
+@pytest.fixture
+def scp_pca_move_task_definition_2(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "pca_move_2\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/tmp/testFiles/archive/",
+            },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
 
-scp_pca_rename_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "pca_rename_1\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "rename",
-            "destination": "/tmp/testFiles/archive/",
-            "pattern": "rename",
-            "sub": "renamed",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
-            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        },
-    ],
-}
 
-scp_pca_rename_many_task_definition_1 = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "pca_rename_many.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        "postCopyAction": {
-            "action": "rename",
-            "destination": "/tmp/testFiles/archive/",
-            "pattern": "rename",
-            "sub": "renamed",
-        },
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
+@pytest.fixture
+def scp_pca_invalid_move_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "pca_move_3\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "move",
+                "destination": "/tmp/testFiles/archive/pca_move_bad.txt",
+            },
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def scp_pca_rename_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "pca_rename_1\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "rename",
+                "destination": "/tmp/testFiles/archive/",
+                "pattern": "rename",
+                "sub": "renamed",
+            },
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def scp_pca_rename_many_task_definition_1(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "pca_rename_many.*\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            "postCopyAction": {
+                "action": "rename",
+                "destination": "/tmp/testFiles/archive/",
+                "pattern": "rename",
+                "sub": "renamed",
+            },
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
+
 
 # Proxy task definition
-scp_proxy_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.proxy\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "transferType": "proxy",
-            "directory": "/tmp/testFiles/dest",
+@pytest.fixture
+def scp_proxy_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.proxy\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "transferType": "proxy",
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
 
-scp_mixed_proxy_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.proxy.mixed\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.22",
-            "directory": "/home/application/testFiles/dest",
-            "rename": {
-                "pattern": "^(.*)\\.txt$",
-                "sub": "\\1-sftp.txt",
-            },
-            "protocol": {"name": "sftp", "credentials": {"username": "application"}},
-        },
-        {
-            "hostname": "172.16.0.12",
-            "transferType": "proxy",
-            "directory": "/tmp/testFiles/dest",
-            "rename": {
-                "pattern": "^(.*)\\.txt$",
-                "sub": "\\1-ssh-1.txt",
-            },
-            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        },
-        {
-            "hostname": "172.16.0.12",
-            "transferType": "proxy",
-            "directory": "/tmp/testFiles/dest",
-            "rename": {
-                "pattern": "^(.*)\\.txt$",
-                "sub": "\\1-ssh-2.txt",
-            },
-            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-        },
-    ],
-}
 
-scp_destination_file_rename = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "dest_rename.*taskhandler.*\\.txt",
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
-            "rename": {
-                "pattern": "t(askha)ndler",
-                "sub": "T\\1NDLER",
-            },
+@pytest.fixture
+def scp_mixed_proxy_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.proxy.mixed\\.txt",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["sftp_2"],
+                "directory": "/home/application/testFiles/dest",
+                "rename": {
+                    "pattern": "^(.*)\\.txt$",
+                    "sub": "\\1-sftp.txt",
+                },
+                "protocol": {
+                    "name": "sftp",
+                    "credentials": {"username": "application"},
+                },
+            },
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "transferType": "proxy",
+                "directory": "/tmp/testFiles/dest",
+                "rename": {
+                    "pattern": "^(.*)\\.txt$",
+                    "sub": "\\1-ssh-1.txt",
+                },
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "transferType": "proxy",
+                "directory": "/tmp/testFiles/dest",
+                "rename": {
+                    "pattern": "^(.*)\\.txt$",
+                    "sub": "\\1-ssh-2.txt",
+                },
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
 
-fail_invalid_protocol_task_definition = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": ".*taskhandler.*\\.txt",
-        "protocol": {"name": "nonexistent"},
-    },
-}
+
+@pytest.fixture
+def scp_destination_file_rename(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "dest_rename.*taskhandler.*\\.txt",
+            "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+        },
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "rename": {
+                    "pattern": "t(askha)ndler",
+                    "sub": "T\\1NDLER",
+                },
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
+
+
+@pytest.fixture
+def fail_invalid_protocol_task_definition(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": ".*taskhandler.*\\.txt",
+            "protocol": {"name": "nonexistent"},
+        },
+    }
+
 
 # Count conditional tests
-scp_task_with_counts = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "counts[0-9]\\.txt",
-        "conditionals": {
-            "count": {
-                "minCount": 2,
-                "maxCount": 2,
+@pytest.fixture
+def scp_task_with_counts(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "counts[0-9]\\.txt",
+            "conditionals": {
+                "count": {
+                    "minCount": 2,
+                    "maxCount": 2,
+                },
             },
-        },
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
-
-scp_file_watch_task_with_counts = {
-    "type": "transfer",
-    "source": {
-        "hostname": "172.16.0.11",
-        "directory": "/tmp/testFiles/src",
-        "fileRegex": "counts_watch[0-9]\\.txt",
-        "fileWatch": {"timeout": 5},
-        "conditionals": {
-            "count": {
-                "minCount": 2,
-                "maxCount": 2,
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
             },
-            "checkDuringFilewatch": True,
-        },
-        "protocol": {"name": "ssh", "credentials": {"username": "application"}},
-    },
-    "destination": [
-        {
-            "hostname": "172.16.0.12",
-            "directory": "/tmp/testFiles/dest",
+        ],
+    }
+
+
+@pytest.fixture
+def scp_file_watch_task_with_counts(ssh_hosts):
+    return {
+        "type": "transfer",
+        "source": {
+            "hostname": ssh_hosts["ssh_1"],
+            "directory": "/tmp/testFiles/src",
+            "fileRegex": "counts_watch[0-9]\\.txt",
+            "fileWatch": {"timeout": 5},
+            "conditionals": {
+                "count": {
+                    "minCount": 2,
+                    "maxCount": 2,
+                },
+                "checkDuringFilewatch": True,
+            },
             "protocol": {"name": "ssh", "credentials": {"username": "application"}},
         },
-    ],
-}
+        "destination": [
+            {
+                "hostname": ssh_hosts["ssh_2"],
+                "directory": "/tmp/testFiles/dest",
+                "protocol": {"name": "ssh", "credentials": {"username": "application"}},
+            },
+        ],
+    }
 
 
-def test_invalid_protocol():
+def test_invalid_protocol(fail_invalid_protocol_task_definition):
     transfer_obj = transfer.Transfer(
         None, "invalid-protocol", fail_invalid_protocol_task_definition
     )
@@ -358,7 +405,7 @@ def test_invalid_protocol():
         transfer_obj._set_remote_handlers()
 
 
-def test_remote_handler(setup_ssh_keys):
+def test_remote_handler(setup_ssh_keys, scp_task_definition):
     # Validate that given a transfer with ssh protocol, that we get a remote handler of type SSH
 
     transfer_obj = transfer.Transfer(None, "scp-basic", scp_task_definition)
@@ -375,7 +422,7 @@ def test_remote_handler(setup_ssh_keys):
     assert transfer_obj.dest_remote_handlers[0].__class__.__name__ == "SSHTransfer"
 
 
-def test_scp_basic(root_dir, setup_ssh_keys):
+def test_scp_basic(root_dir, setup_ssh_keys, scp_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -396,7 +443,9 @@ def test_scp_basic(root_dir, setup_ssh_keys):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/test.taskhandler.txt")
 
 
-def test_ssh_basic_host_key_validation(root_dir, setup_ssh_keys):
+def test_ssh_basic_host_key_validation(
+    root_dir, setup_ssh_keys, scp_task_definition, ssh_1, ssh_2
+):
     # Run the above test again, but this time with host key validation
     ssh_validation_task_definition = deepcopy(scp_task_definition)
     ssh_validation_task_definition["source"]["fileRegex"] = ".*hostValidation.*\\.txt"
@@ -436,8 +485,8 @@ def test_ssh_basic_host_key_validation(root_dir, setup_ssh_keys):
     print("Done first transfer")
 
     # SSH onto the host manually and accept the host key so it's saved to the system known hosts
-    cmd = "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=1 application@172.16.0.11 echo 'test'; ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=1 application@172.16.0.12 echo 'test' "
-    result = subprocess.run(cmd, shell=True, capture_output=True)
+    for address in (ssh_1, ssh_2):
+        accept_ssh_host_key(address)
 
     print("Done SSH")
 
@@ -466,7 +515,7 @@ def test_ssh_basic_host_key_validation(root_dir, setup_ssh_keys):
     assert transfer_obj.run()
 
 
-def test_scp_basic_ultra_debug(root_dir, setup_ssh_keys):
+def test_scp_basic_ultra_debug(root_dir, setup_ssh_keys, scp_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -490,7 +539,9 @@ def test_scp_basic_ultra_debug(root_dir, setup_ssh_keys):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/test.taskhandler.txt")
 
 
-def test_scp_basic_key_from_protocol_definition(root_dir, ssh_key_file):
+def test_scp_basic_key_from_protocol_definition(
+    root_dir, ssh_key_file, scp_task_definition
+):
     # Create a test file
     fs.create_files(
         [
@@ -513,7 +564,7 @@ def test_scp_basic_key_from_protocol_definition(root_dir, ssh_key_file):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/test.taskhandler.txt")
 
 
-def test_scp_basic_create_dest_dir(root_dir, setup_ssh_keys):
+def test_scp_basic_create_dest_dir(root_dir, setup_ssh_keys, scp_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -539,7 +590,9 @@ def test_scp_basic_create_dest_dir(root_dir, setup_ssh_keys):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/test.taskhandler.txt")
 
 
-def test_scp_basic_no_permissions(root_dir, setup_ssh_keys):
+def test_scp_basic_no_permissions(
+    root_dir, setup_ssh_keys, scp_task_definition_no_permissions
+):
     # Create a test file
     fs.create_files(
         [
@@ -561,7 +614,9 @@ def test_scp_basic_no_permissions(root_dir, setup_ssh_keys):
         transfer_obj.run()
 
 
-def test_scp_filewatch_no_error(setup_ssh_keys):
+def test_scp_filewatch_no_error(
+    setup_ssh_keys, scp_file_watch_task_no_error_definition
+):
     # Create a transfer object
     transfer_obj = transfer.Transfer(
         None, "scp-no-file-no-error", scp_file_watch_task_no_error_definition
@@ -571,7 +626,7 @@ def test_scp_filewatch_no_error(setup_ssh_keys):
     assert transfer_obj.run()
 
 
-def test_scp_basic_write_fin(root_dir, setup_ssh_keys):
+def test_scp_basic_write_fin(root_dir, setup_ssh_keys, scp_with_fin_task_definition):
     # Delete any fin files that exist
     for file in os.listdir(f"{root_dir}/testFiles/ssh_2/dest"):
         if file.endswith(".fin"):
@@ -600,7 +655,13 @@ def test_scp_basic_write_fin(root_dir, setup_ssh_keys):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_2/dest/scp_with_fin.fin")
 
 
-def test_pca_move(root_dir, setup_ssh_keys):
+def test_pca_move(
+    root_dir,
+    setup_ssh_keys,
+    scp_pca_invalid_move_task_definition,
+    scp_pca_move_task_definition_1,
+    scp_pca_move_task_definition_2,
+):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/ssh_1/archive"):
         os.remove(f"{root_dir}/testFiles/ssh_1/archive/{file}")
@@ -662,7 +723,7 @@ def test_pca_move(root_dir, setup_ssh_keys):
     assert not os.path.exists(f"{root_dir}/testFiles/ssh_1/archive/pca_move_bad.txt")
 
 
-def test_destination_file_rename(root_dir, setup_ssh_keys):
+def test_destination_file_rename(root_dir, setup_ssh_keys, scp_destination_file_rename):
     # Random number
     import random
 
@@ -691,7 +752,7 @@ def test_destination_file_rename(root_dir, setup_ssh_keys):
     )
 
 
-def test_pca_rename(root_dir, setup_ssh_keys):
+def test_pca_rename(root_dir, setup_ssh_keys, scp_pca_rename_task_definition_1):
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/ssh_1/archive"):
         os.remove(f"{root_dir}/testFiles/ssh_1/archive/{file}")
@@ -716,7 +777,9 @@ def test_pca_rename(root_dir, setup_ssh_keys):
     assert os.path.exists(f"{root_dir}/testFiles/ssh_1/archive/pca_renamed_1.txt")
 
 
-def test_pca_rename_many(root_dir, setup_ssh_keys):
+def test_pca_rename_many(
+    root_dir, setup_ssh_keys, scp_pca_rename_many_task_definition_1
+):
     # Create the test file
     # Empty the PCA archive directory
     for file in os.listdir(f"{root_dir}/testFiles/ssh_1/archive"):
@@ -756,7 +819,7 @@ def test_pca_rename_many(root_dir, setup_ssh_keys):
         )
 
 
-def test_scp_proxy(root_dir, setup_ssh_keys):
+def test_scp_proxy(root_dir, setup_ssh_keys, scp_proxy_task_definition):
     # Create a test file
     fs.create_files(
         [
@@ -781,7 +844,9 @@ def test_scp_proxy(root_dir, setup_ssh_keys):
     assert not os.path.exists(local_staging_dir)
 
 
-def test_scp_proxy_mixed_destinations(root_dir, setup_ssh_keys, setup_sftp_keys):
+def test_scp_proxy_mixed_destinations(
+    root_dir, setup_ssh_keys, setup_sftp_keys, scp_mixed_proxy_task_definition
+):
     import random
 
     random_no = random.randint(1, 1000)
@@ -821,7 +886,7 @@ def test_scp_proxy_mixed_destinations(root_dir, setup_ssh_keys, setup_sftp_keys)
     assert not os.path.exists(local_staging_dir)
 
 
-def test_invalid_ssh_decryption_direct():
+def test_invalid_ssh_decryption_direct(scp_task_definition, setup_ssh_keys):
     # Create a transfer object
     scp_task_definition_copy = deepcopy(scp_task_definition)
     scp_task_definition_copy["source"]["encryption"] = {"decrypt": True}
@@ -832,7 +897,7 @@ def test_invalid_ssh_decryption_direct():
         transfer_obj.run()
 
 
-def test_invalid_ssh_encryption_direct():
+def test_invalid_ssh_encryption_direct(scp_task_definition, setup_ssh_keys):
     # Create a transfer object
     scp_task_definition_copy = deepcopy(scp_task_definition)
     scp_task_definition_copy["destination"][0]["encryption"] = {"encrypt": True}
@@ -843,7 +908,7 @@ def test_invalid_ssh_encryption_direct():
         transfer_obj.run()
 
 
-def test_scp_counts(root_dir, setup_ssh_keys):
+def test_scp_counts(root_dir, setup_ssh_keys, scp_task_with_counts):
     # Create a test file
     fs.create_files(
         [
@@ -859,7 +924,7 @@ def test_scp_counts(root_dir, setup_ssh_keys):
     assert transfer_obj.run()
 
 
-def test_scp_counts_error(root_dir, setup_ssh_keys):
+def test_scp_counts_error(root_dir, setup_ssh_keys, scp_task_with_counts):
     # Create a test file
     fs.create_files(
         [
@@ -910,7 +975,9 @@ def test_scp_counts_error(root_dir, setup_ssh_keys):
         transfer_obj.run()
 
 
-def test_scp_filewatch_counts(root_dir, setup_ssh_keys):
+def test_scp_filewatch_counts(
+    root_dir, setup_ssh_keys, scp_file_watch_task_with_counts
+):
     # Create a test file
     fs.create_files(
         [
@@ -936,7 +1003,9 @@ def test_scp_filewatch_counts(root_dir, setup_ssh_keys):
     assert transfer_obj.run()
 
 
-def test_scp_filewatch_counts_error(root_dir, setup_ssh_keys):
+def test_scp_filewatch_counts_error(
+    root_dir, setup_ssh_keys, scp_file_watch_task_with_counts
+):
     # Create a test file
     fs.create_files(
         [
